@@ -4,18 +4,23 @@ Un passage toutes les 10 minutes : chaque source n'est collectée que si elle es
 (Ouest-France toutes les 10 min, les autres toutes les 60 min : colonne frequence_min).
 Après la collecte (TD 4) : nettoyage, rapport de qualité, contrôles et alerte.
 Puis (TD 5) : les thèmes des dernières 24 h, au plus une fois par heure (config/clustering.yaml).
+
+TD 7 : un second enchaînement, planifié à 7 h, fabrique l'édition du jour :
+regroupement (thèmes) -> édition -> contrôles en sortie -> publication/archive.
+
 Lancé par le service « orchestrateur » de docker-compose : python -m gazette.orchestration
 
 Le pipeline n'est pas Prefect : chaque étape est une fonction ordinaire, appelable à la
 main (python -m gazette.collecteur, gazette.nettoyage, gazette.rapport_qualite,
-gazette.controles, ou gazette.qualite pour les trois à la suite, gazette.themes).
+gazette.controles, ou gazette.qualite pour les trois à la suite, gazette.themes,
+gazette.edition).
 """
 
 from __future__ import annotations
 
-from prefect import flow, get_run_logger, task
+from prefect import flow, get_run_logger, serve, task
 
-from gazette import qualite, themes
+from gazette import edition, qualite, themes
 from gazette.collecteur import configurer_journaux, passage_complet
 
 INTERVALLE_SECONDES = 600
@@ -46,10 +51,18 @@ def tache_controles() -> dict:
 
 
 @task(name="themes", retries=1, retry_delay_seconds=120)
-def tache_themes() -> dict:
+def tache_themes(forcer: bool = False) -> dict:
     """Thèmes des dernières 24 h ; chaque run est tracé (runs_themes + MLflow)."""
-    resume = themes.etape_themes()
+    resume = themes.etape_themes(forcer=forcer)
     get_run_logger().info("Thèmes : %s", resume)
+    return resume
+
+
+@task(name="edition", retries=1, retry_delay_seconds=120)
+def tache_edition() -> dict:
+    """Génère, contrôle et publie (ou refuse) l'édition du jour (TD 7)."""
+    resume = edition.etape_edition()
+    get_run_logger().info("Édition : %s", resume)
     return resume
 
 
@@ -72,7 +85,25 @@ def flow_collecte() -> dict:
     return bilan
 
 
+@flow(name="edition-du-matin", retries=1, retry_delay_seconds=60)
+def flow_edition() -> dict:
+    """L'enchaînement de 7 h (TD 7) : thèmes frais -> édition -> contrôles -> publication.
+
+    La collecte et le nettoyage tournent toute la journée (flow_collecte) et remplissent
+    la base. À 7 h, on refait un regroupement des dernières 24 h, puis on fabrique l'édition
+    et on la publie — sauf si un contrôle en sortie la refuse (elle n'est alors pas publiée,
+    la raison est tracée dans la table editions).
+    """
+    tache_themes(forcer=True)
+    resume = tache_edition()
+    get_run_logger().info("Édition du matin : %s", resume)
+    return resume
+
+
 if __name__ == "__main__":
     configurer_journaux()
-    # serve() crée le déploiement « collecte-continue » et exécute les runs planifiés
-    flow_collecte.serve(name="collecte-continue", interval=INTERVALLE_SECONDES)
+    # Deux déploiements servis en parallèle : la collecte en continu, et l'édition à 7 h.
+    serve(
+        flow_collecte.to_deployment(name="collecte-continue", interval=INTERVALLE_SECONDES),
+        flow_edition.to_deployment(name="edition-7h", cron="0 7 * * *"),
+    )

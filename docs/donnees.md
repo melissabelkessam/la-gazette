@@ -99,3 +99,55 @@ Les thèmes du dernier run `ok`, triés par taille, avec `calcule_le`.
 Aucune nouvelle donnée de presse n'est stockée : les thèmes sont calculés à partir des
 champs déjà présents dans `articles_propres`. Les artefacts MLflow (`affectations.json`)
 contiennent des `item_id` et des sources, pas de titres.
+
+## Le schéma de sortie de l'édition (TD 7) — le contrat
+
+L'édition de 7 h est produite en deux formes de même contenu : une page **HTML**
+(`editions/AAAA-MM-JJ.html`, pour un humain) et un fichier **JSON**
+(`editions/AAAA-MM-JJ.json`, le contrat sur lequel un consommateur peut compter).
+L'édition du jour a une adresse stable : `editions/index.html`.
+
+Le JSON est versionné par le champ `contrat_version` (actuellement `"1.0"`) : un
+consommateur vérifie cette version avant de lire. Structure :
+
+```json
+{
+  "contrat_version": "1.0",
+  "jour": "2026-12-04",
+  "couverture": {
+    "nb_articles": 28,
+    "nb_sources": 8,
+    "nb_pqr": 4,
+    "nb_pqn": 4,
+    "genere_le": "2026-12-04T06:58:00+00:00",
+    "version_modele": "v1",
+    "run_id": "run-..."
+  },
+  "themes": [
+    {
+      "nom": "Budget et assemblée",
+      "taille": 12,
+      "titres": [
+        {"titre": "...", "source": "Le Monde", "lien": "https://...",
+         "publie_le": "2026-12-04T03:58:00+00:00"}
+      ]
+    }
+  ]
+}
+```
+
+Les thèmes sont classés par taille décroissante ; chaque thème porte au plus
+`titres_par_theme` titres (`config/edition.yaml`). Aucune nouvelle donnée de presse :
+tout vient de `articles_propres` (TD 4) et de `themes_du_jour` (TD 5/6).
+
+### Table editions — migration 008
+
+Une ligne par jour : `jour` (clé), `run_id`, `verdict` (`publie` | `refuse`), `publie`,
+`nb_articles`, `nb_sources`, `nb_pqr`, `nb_pqn`, `version_modele`, `genere_le`, `chemin`
+(le fichier HTML si publiée), `problemes` (JSON des contrôles franchis si refusée).
+Répond en une requête à « l'édition est-elle parue, à quelle heure, avec quel modèle ? » :
+
+```sql
+SELECT jour, verdict, genere_le, version_modele, nb_articles
+FROM editions ORDER BY jour DESC LIMIT 7;
+```
