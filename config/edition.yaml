@@ -1,0 +1,12 @@
+# Paramètres de l'édition de 7 h (TD 7).
+# Lu à chaque génération. Modifier une valeur = une PR (comme le reste).
+
+format: html                 # format v1 de l'édition : html (un seul, choix d'équipe)
+titres_par_theme: 5          # 3 à 5 titres par thème ; on affiche au plus celui-ci
+
+# --- Contrôles en sortie : une édition qui en franchit un n'est PAS publiée ----------
+controles:
+  age_max_heures: 24         # fraîcheur : aucun article de plus de 24 h
+  min_articles: 10           # au moins N articles dans l'édition
+  min_sources: 3             # au moins M sources différentes
+  heure_limite: "07:30"      # le run planifié doit avoir fini avant cette heure
